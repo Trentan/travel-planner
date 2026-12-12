@@ -4508,7 +4508,16 @@ function buildExportPayload() {
   if (typeof userCities !== 'undefined') userCitiesData = cloneExportValue(userCities);
   let userCountriesData = [];
   if (typeof userCountries !== 'undefined') userCountriesData = cloneExportValue(userCountries);
-  const itineraryData = normalizeTripLegsData(cloneExportValue(appData));
+  let itineraryData;
+  // If this trip was just imported from a JSON file, export the original
+  // imported itinerary so re-export matches the source file (round-trip fidelity).
+  // Once the user edits and saves, __rawImportedData is cleared and we fall back
+  // to normalizing the live appData.
+  if (window.__rawImportedData && Array.isArray(window.__rawImportedData.itinerary)) {
+    itineraryData = cloneExportValue(window.__rawImportedData.itinerary);
+  } else {
+    itineraryData = normalizeTripLegsData(cloneExportValue(appData));
+  }
 
   return {
     meta: cloneExportValue(titleData),
@@ -5648,6 +5657,11 @@ window.populateCityList = populateCityList;
 async function loadImportedPayload(importedData, fileName) {
   resetAppStateToDefaults();
 
+  // Preserve the original imported data for faithful export (round-trip fidelity).
+  // The normalization below restructures data (adds leg.type, activity.text,
+  // activity.location, etc.) — keep the raw original so re-export matches import.
+  window.__rawImportedData = JSON.parse(JSON.stringify(importedData));
+
   if (!importedData.itinerary) {
     if (Array.isArray(importedData)) {
       importedData = { itinerary: importedData };
@@ -5917,6 +5931,8 @@ async function loadImportedPayload(importedData, fileName) {
     await saveData(false);
   } finally {
     window.__suppressBackupTracking = previousSuppress;
+    // Clear the raw import snapshot so subsequent edits are reflected in exports.
+    window.__rawImportedData = null;
   }
   if (savedTitle) { titleData.title = savedTitle; localStorage.setItem('travelApp_meta_template', JSON.stringify(titleData)); }
   if (savedSubtitle) { titleData.subtitle = savedSubtitle; localStorage.setItem('travelApp_meta_template', JSON.stringify(titleData)); }
