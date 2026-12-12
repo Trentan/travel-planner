@@ -1826,6 +1826,7 @@
       </div>
       <div class="modal-footer flex flex-wrap justify-between items-center gap-2">
         <button class="action-btn text-xs" onclick="selectLocalSyncDirectory();">📁 Select Local Sync Folder</button>
+        <button class="action-btn text-xs text-rose-600 dark:text-rose-400" onclick="resetGoogleDriveConnection();">🔄 Reset Drive Connection</button>
         <div class="flex gap-2">
           <button class="action-btn" onclick="closeCloudSyncModal()">Close</button>
           <button id="gdriveDisconnectBtn" class="action-btn action-btn-danger" style="display: none;" onclick="disconnectGoogleDrive(); closeCloudSyncModal();">Sign Out & Disconnect</button>

@@ -135,7 +135,9 @@
   }
   window.isAccessTokenValid = isAccessTokenValid;
 
-  // Check if Google Drive is approved and connected
+  // Check if Google Drive is approved. Token validity is checked separately
+  // by updateCloudSyncStatusPill() so the UI can show "Resume Sync" when
+  // approval exists but the token expired.
   function isGoogleDriveConnected() {
     if (window.__mockGoogleDriveAPI) return true;
     return isGoogleDriveApproved();
@@ -669,6 +671,24 @@
     updateCloudSyncModalState();
   };
 
+  // Reset Google Drive connection: clears all cached tokens, folder IDs,
+  // file maps, and approval flags. Use this when Drive state is corrupted
+  // and sync keeps failing, then re-authenticate fresh.
+  window.resetGoogleDriveConnection = function() {
+    window.__mockGoogleDriveAPI = false;
+    accessToken = null;
+    tokenExpiry = 0;
+    gdriveFolderId = null;
+    window.__gdriveCloudFiles = [];
+    setUserProfile(null);
+    clearGDriveLocalStorage();
+    updateCloudSyncStatusPill();
+    updateCloudSyncModalState();
+    if (typeof window.showToast === 'function') {
+      window.showToast('🔄 Google Drive connection reset — sign in again to reconnect');
+    }
+  };
+
   // Get File ID mapping for trips { tripId -> gdriveFileId }
   function getGDriveFileMap() {
     try {
@@ -857,6 +877,9 @@
       return true;
     } catch (err) {
       console.error('Failed to upload trip to Google Drive:', err);
+      if (!isSilent && typeof window.showToast === 'function') {
+        window.showToast('⚠️ Upload to Google Drive failed — check connection');
+      }
       if (!window.__mockGoogleDriveAPI && typeof navigator !== 'undefined' && (navigator.onLine === false || (err && (err.name === 'TypeError' || err.message?.includes('network') || err.message?.includes('fetch'))))) {
         if (typeof window.enqueueOfflineSyncMutation === 'function') {
           await window.enqueueOfflineSyncMutation({
@@ -979,7 +1002,10 @@
   };
 
   // Sync All Trips from Google Drive / TrenscendsTravelPlanner into local IndexedDB
-  async function syncAllTripsFromGoogleDrive(isSilent = false) {
+  // skipActiveLoad: when true, syncs metadata/file list but never calls
+  // loadImportedPayload on the active trip — used at boot so Drive sync
+  // cannot wipe unsaved local edits.
+  async function syncAllTripsFromGoogleDrive(isSilent = false, skipActiveLoad = false) {
     if (!isGoogleDriveConnected()) return [];
     await ensureValidAccessToken();
 
@@ -1117,7 +1143,7 @@
                 if (typeof window.saveTripToIndexedDB === 'function') {
                   await window.saveTripToIndexedDB(remoteTrip);
                 }
-                if (remoteTrip.id === activeTripId && typeof window.loadImportedPayload === 'function') {
+                if (!skipActiveLoad && remoteTrip.id === activeTripId && typeof window.loadImportedPayload === 'function') {
                   const prevSuppressSync = window.__suppressCloudAutoSync;
                   const prevSuppressBackup = window.__suppressBackupTracking;
                   window.__suppressCloudAutoSync = true;
@@ -1151,6 +1177,9 @@
       return window.__gdriveCloudFiles || files;
     } catch (err) {
       console.error('Failed to list cloud trips from Google Drive:', err);
+      if (!isSilent && typeof window.showToast === 'function') {
+        window.showToast('⚠️ Google Drive sync failed — check connection');
+      }
       return [];
     } finally {
       if (!isSilent) {
@@ -1313,6 +1342,9 @@
     } catch (err) {
       console.error('Failed to load trip from Google Drive:', err);
       updateCloudSyncStatusPill('⚡ Load Failed', 'error');
+      if (typeof window.showToast === 'function') {
+        window.showToast('⚠️ Failed to load trip from Google Drive');
+      }
     }
     return false;
   };
@@ -1901,7 +1933,9 @@
           await ensureValidAccessToken();
         }
         await flushOfflineSyncQueue();
-        window.syncAllTripsFromGoogleDrive();
+        // Boot sync: refresh file list & metadata, but never overwrite the
+        // active trip from Drive on load (skipActiveLoad = true).
+        window.syncAllTripsFromGoogleDrive(false, true);
         startBackgroundSyncLoop();
       } else {
         await flushOfflineSyncQueue();
