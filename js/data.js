@@ -5657,6 +5657,16 @@ window.populateCityList = populateCityList;
 async function loadImportedPayload(importedData, fileName) {
   resetAppStateToDefaults();
 
+  // Unwrap Google Drive export format: { id, title, data: { meta, itinerary, ... } }
+  // The Drive cloud sync wraps trip data under a "data" key. Detect and unwrap so
+  // importing a Drive-exported JSON file works the same as a direct itinerary file.
+  if (!importedData || typeof importedData !== 'object') {
+    importedData = {};
+  }
+  if (!importedData.itinerary && importedData.data && importedData.data.itinerary) {
+    importedData = importedData.data;
+  }
+
   // Preserve the original imported data for faithful export (round-trip fidelity).
   // The normalization below restructures data (adds leg.type, activity.text,
   // activity.location, etc.) — keep the raw original so re-export matches import.
