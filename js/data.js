@@ -3980,8 +3980,15 @@ function normalizeTripJourneysData(items) {
 
   const groups = {};
   items.forEach(item => {
-    item.dayDate = normalizeTripDateValue(item.dayDate || item.startDate);
-    item.departureDate = normalizeTripDateValue(item.departureDate || item.startDate || item.dayDate);
+    const normalizedDay = normalizeTripDateValue(item.dayDate || item.startDate);
+    const normalizedDep = normalizeTripDateValue(item.departureDate || item.startDate || item.dayDate);
+    item.departureDate = normalizedDep;
+    // Repair stale year-shifted dayDate (e.g. 2026-05-22 alongside departureDate 2027-05-22)
+    if (!normalizedDay || (normalizedDep && normalizedDay.slice(4) === normalizedDep.slice(4) && normalizedDay.slice(0, 4) !== normalizedDep.slice(0, 4))) {
+      item.dayDate = normalizedDep;
+    } else {
+      item.dayDate = normalizedDay;
+    }
     item.arrivalDate = normalizeTripDateValue(item.arrivalDate || item.endDate || item.departureDate || item.dayDate);
     item.departureTime = item.departureTime || item.startTime || '';
     item.arrivalTime = item.arrivalTime || item.endTime || '';
@@ -5936,11 +5943,14 @@ async function loadImportedPayload(importedData, fileName) {
   const savedTitle = titleData.title;
   const savedSubtitle = titleData.subtitle;
   const previousSuppress = window.__suppressBackupTracking;
+  const previousSuppressSync = window.__suppressCloudAutoSync;
   window.__suppressBackupTracking = true;
+  window.__suppressCloudAutoSync = true;
   try {
     await saveData(false);
   } finally {
     window.__suppressBackupTracking = previousSuppress;
+    window.__suppressCloudAutoSync = previousSuppressSync;
     // Clear the raw import snapshot so subsequent edits are reflected in exports.
     window.__rawImportedData = null;
   }

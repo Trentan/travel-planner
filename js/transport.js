@@ -1972,15 +1972,35 @@ function handleJourneyCitySelectChange(selectEl) {
   _rememberJourneyCitySelection(selectEl);
 }
 
+// Ensure a <select> contains an exact option for non-city airport/station strings
+function _ensureJourneySelectOption(selectEl, value) {
+  if (!selectEl || !value) return;
+  const target = String(value);
+  if (Array.from(selectEl.options || []).some(opt => opt.value === target)) return;
+  const opt = document.createElement('option');
+  opt.value = target;
+  opt.textContent = target;
+  const addNewOpt = Array.from(selectEl.options || []).find(o => o.value === JOURNEY_ADD_CITY_OPTION);
+  if (addNewOpt && typeof selectEl.insertBefore === 'function') {
+    selectEl.insertBefore(opt, addNewOpt);
+  } else if (typeof selectEl.appendChild === 'function') {
+    selectEl.appendChild(opt);
+  }
+}
+
 // Helper to fill the form inputs
 function _loadSegmentIntoForm(seg) {
   _journeyFormDirty = false; // Reset dirty flag when loading form
   selectJourneyType(seg.transportType || 'flight');
 
-  document.getElementById('journeyFromCity').value = seg.fromLocation || '';
-  document.getElementById('journeyToCity').value = seg.toLocation || '';
-  _rememberJourneyCitySelection(document.getElementById('journeyFromCity'));
-  _rememberJourneyCitySelection(document.getElementById('journeyToCity'));
+  const fromSelect = document.getElementById('journeyFromCity');
+  const toSelect = document.getElementById('journeyToCity');
+  _ensureJourneySelectOption(fromSelect, seg.fromLocation);
+  _ensureJourneySelectOption(toSelect, seg.toLocation);
+  if (fromSelect) fromSelect.value = seg.fromLocation || '';
+  if (toSelect) toSelect.value = seg.toLocation || '';
+  _rememberJourneyCitySelection(fromSelect);
+  _rememberJourneyCitySelection(toSelect);
   document.getElementById('journeyFromAddress').value = seg.fromAddress || '';
   document.getElementById('journeyToAddress').value = seg.toAddress || '';
   document.getElementById('journeyDateFrom').value = seg.departureDate || '';
@@ -2016,7 +2036,7 @@ function editPendingSegment(index) {
   const currentTo = document.getElementById('journeyToCity')?.value;
 
   if (currentTo && currentTo !== '' && _activeSegmentIndex >= 0 && _activeSegmentIndex < _pendingSegments.length) {
-    const currentSeg = _buildJourneyObject(currentFrom, currentTo, _activeSegmentIndex + 1);
+    const currentSeg = _buildJourneyObject(currentFrom, currentTo, _activeSegmentIndex + 1, _pendingSegments[_activeSegmentIndex]);
     _pendingSegments[_activeSegmentIndex] = currentSeg;
   }
 
@@ -2277,7 +2297,7 @@ function addSegmentToJourney() {
   document.getElementById('journeyDateTo').value = '';
 }
 
-function _buildJourneyObject(fromLocation, toLocation, segmentOrder) {
+function _buildJourneyObject(fromLocation, toLocation, segmentOrder, existingSeg = null) {
   const transportType = document.getElementById('journeyType')?.value || 'flight';
   const dateFrom = document.getElementById('journeyDateFrom')?.value || '';
   const timeFrom = document.getElementById('journeyTimeFrom')?.value || '';
@@ -2294,6 +2314,8 @@ function _buildJourneyObject(fromLocation, toLocation, segmentOrder) {
 
   const fromCity = typeof citiesData !== 'undefined' ? citiesData.find(c => c.name === fromLocation) : null;
   const toCity = typeof citiesData !== 'undefined' ? citiesData.find(c => c.name === toLocation) : null;
+  const sameFrom = !!(existingSeg && existingSeg.fromLocation === fromLocation);
+  const sameTo = !!(existingSeg && existingSeg.toLocation === toLocation);
 
   let resolvedLegId = '';
   if (toLocation && typeof appData !== 'undefined' && Array.isArray(appData)) {
@@ -2303,21 +2325,30 @@ function _buildJourneyObject(fromLocation, toLocation, segmentOrder) {
     });
     if (matchedLeg) resolvedLegId = matchedLeg.id;
   }
+  if (!resolvedLegId && sameTo && existingSeg.legId) {
+    resolvedLegId = existingSeg.legId;
+  }
 
-  return {
-    id: 'journey_' + Date.now() + '_' + Math.random().toString(36).substring(2, 8),
+  const preserveId = existingSeg && existingSeg.id && existingSeg.journeyId && existingSeg.id !== _pendingJourneyId;
+  const built = {
+    ...(existingSeg && sameFrom && sameTo ? existingSeg : {}),
+    id: preserveId ? existingSeg.id : ('journey_' + Date.now() + '_' + Math.random().toString(36).substring(2, 8)),
     journeyId: _pendingJourneyId,
-    journeyName: '',
+    journeyName: (existingSeg && sameFrom && sameTo && existingSeg.journeyName) ? existingSeg.journeyName : '',
     legId: resolvedLegId,
     dayDate: dateFrom,
     fromLocation: fromLocation,
     toLocation: toLocation,
-    fromCityId: fromCity ? fromCity.id : '',
-    toCityId: toCity ? toCity.id : '',
+    fromCityId: fromCity ? fromCity.id : (sameFrom && existingSeg.fromCityId ? existingSeg.fromCityId : ''),
+    toCityId: toCity ? toCity.id : (sameTo && existingSeg.toCityId ? existingSeg.toCityId : ''),
     departureDate: dateFrom,
     departureTime: timeFrom,
     arrivalDate: dateTo,
     arrivalTime: timeTo,
+    startDate: dateFrom,
+    endDate: dateTo || dateFrom,
+    startTime: timeFrom,
+    endTime: timeTo,
     transportType: transportType,
     provider: provider,
     routeCode: routeCode,
@@ -2333,6 +2364,26 @@ function _buildJourneyObject(fromLocation, toLocation, segmentOrder) {
     attachments: typeof window._currentJourneyAttachments !== 'undefined' ? [...window._currentJourneyAttachments] : (typeof window._currentAttachments !== 'undefined' ? [...window._currentAttachments] : []),
     alerts: typeof window._currentJourneyAlerts !== 'undefined' ? [...window._currentJourneyAlerts] : []
   };
+
+  if (sameFrom && existingSeg) {
+    if (existingSeg.fromLat !== undefined) built.fromLat = existingSeg.fromLat;
+    if (existingSeg.fromLng !== undefined) built.fromLng = existingSeg.fromLng;
+    if (existingSeg._inferredFromLegId) built._inferredFromLegId = existingSeg._inferredFromLegId;
+  } else {
+    delete built.fromLat;
+    delete built.fromLng;
+    delete built._inferredFromLegId;
+  }
+  if (sameTo && existingSeg) {
+    if (existingSeg.toLat !== undefined) built.toLat = existingSeg.toLat;
+    if (existingSeg.toLng !== undefined) built.toLng = existingSeg.toLng;
+    if (existingSeg._inferredToLegId) built._inferredToLegId = existingSeg._inferredToLegId;
+  } else {
+    delete built.toLat;
+    delete built.toLng;
+    delete built._inferredToLegId;
+  }
+  return built;
 }
 
 function closeJourneyModal() {
@@ -2371,9 +2422,12 @@ function saveJourneyFromModal() {
 
     // If form is dirty and there's an active segment, save the current form data first
     let finalSegments = [..._pendingSegments];
+    const origSingleOrder = (finalSegments.length === 1 && finalSegments[0].segmentOrder) ? finalSegments[0].segmentOrder : null;
     if (hasFormData && _activeSegmentIndex >= 0 && _activeSegmentIndex < finalSegments.length) {
-      // Replace the active segment with current form data
-      finalSegments[_activeSegmentIndex] = _buildJourneyObject(fromLocation, toLocation, _activeSegmentIndex + 1);
+      // Replace the active segment with current form data while preserving unchanged metadata
+      const prevSeg = finalSegments[_activeSegmentIndex];
+      const nextOrder = finalSegments.length === 1 && prevSeg && prevSeg.segmentOrder ? prevSeg.segmentOrder : (_activeSegmentIndex + 1);
+      finalSegments[_activeSegmentIndex] = _buildJourneyObject(fromLocation, toLocation, nextOrder, prevSeg);
     } else if (hasFormData) {
       // Add new segment if no active segment
       finalSegments.push(_buildJourneyObject(fromLocation, toLocation, finalSegments.length + 1));
@@ -2384,9 +2438,8 @@ function saveJourneyFromModal() {
       return;
     }
 
-    const journeyName = buildJourneyName(finalSegments);
-
     const isMultiLeg = finalSegments.length > 1;
+    const journeyName = (!isMultiLeg && finalSegments[0].journeyName) ? finalSegments[0].journeyName : buildJourneyName(finalSegments);
 
     const status = document.getElementById('journeyStatus')?.value || 'planned';
 
@@ -2394,7 +2447,7 @@ function saveJourneyFromModal() {
       seg.journeyName = journeyName;
       seg.isMultiLeg = isMultiLeg;
       seg.journeyId = _pendingJourneyId;
-      seg.segmentOrder = i + 1; // Ensure correct ordering
+      seg.segmentOrder = (!isMultiLeg && origSingleOrder) ? origSingleOrder : (i + 1);
       seg.status = status; // Keep status in sync across all segments of the journey!
     });
 
@@ -2405,7 +2458,7 @@ function saveJourneyFromModal() {
     window.journeys = journeys;
     closeJourneyModal();
     if (typeof rebuildItineraryAndDataMappings === 'function') {
-      rebuildItineraryAndDataMappings({ showToast: false });
+      rebuildItineraryAndDataMappings({ showToast: true, message: 'Journey saved' });
     } else {
       persistJourneys();
       buildTransportTab();

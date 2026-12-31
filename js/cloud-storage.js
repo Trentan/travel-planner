@@ -1126,10 +1126,12 @@
                 };
               }
 
-              fileMap[remoteTrip.id] = file.id;
-
               const activeTripId = typeof window.getActiveTripId === 'function' ? window.getActiveTripId() : '';
               const localTrip = localTrips.find(t => t.id === remoteTrip.id || (fileMap[t.id] && fileMap[t.id] === file.id));
+              if (localTrip && !rawContent.id && !tripMeta.id) {
+                remoteTrip.id = localTrip.id;
+              }
+              fileMap[remoteTrip.id] = file.id;
               const remoteTime = file.modifiedTime ? new Date(file.modifiedTime).getTime() : 0;
               const localTime = localTrip && localTrip.updatedAt ? new Date(localTrip.updatedAt).getTime() : (localTrip && localTrip.lastSaved ? new Date(localTrip.lastSaved).getTime() : 0);
 
@@ -1139,11 +1141,20 @@
                   await window.saveTripToIndexedDB(remoteTrip);
                 }
               } else if (remoteTime > localTime + 3000) {
-                // 2. Remote file is newer -> Update local IndexedDB and reload if active
+                // 2. Remote file is newer -> Update local IndexedDB and reload if active.
+                // When skipActiveLoad is true (boot sync), do NOT bump local updatedAt for the
+                // active trip without reloading it, otherwise future syncs think local is up to date
+                // and silently overwrite the newer Drive file on the next edit.
+                if (skipActiveLoad && remoteTrip.id === activeTripId) {
+                  if (!isSilent && typeof window.showToast === 'function') {
+                    window.showToast(`☁️ Newer "${remoteTrip.title || 'Trip'}" on Google Drive — tap Load to update`);
+                  }
+                  continue;
+                }
                 if (typeof window.saveTripToIndexedDB === 'function') {
                   await window.saveTripToIndexedDB(remoteTrip);
                 }
-                if (!skipActiveLoad && remoteTrip.id === activeTripId && typeof window.loadImportedPayload === 'function') {
+                if (remoteTrip.id === activeTripId && typeof window.loadImportedPayload === 'function') {
                   const prevSuppressSync = window.__suppressCloudAutoSync;
                   const prevSuppressBackup = window.__suppressBackupTracking;
                   window.__suppressCloudAutoSync = true;
@@ -1265,15 +1276,6 @@
   window.loadTripFromGoogleDrive = async function(fileId) {
     if (!isGoogleDriveConnected() || !fileId) return false;
 
-    const activeTripId = typeof window.getActiveTripId === 'function' ? window.getActiveTripId() : '';
-    const existingFileMap = getGDriveFileMap();
-    if (existingFileMap[activeTripId] === fileId) {
-      window.closeCloudSyncModal();
-      if (typeof window.closeTripLibraryModal === 'function') window.closeTripLibraryModal();
-      if (typeof window.showToast === 'function') window.showToast('ℹ️ Trip is already open');
-      return true;
-    }
-
     try {
       updateCloudSyncStatusPill('⏳ Loading Trip from Drive...', 'syncing');
       let tripRecord = null;
@@ -1306,10 +1308,11 @@
       if (tripRecord) {
         const payload = tripRecord.data || tripRecord;
         const title = (payload.meta && payload.meta.title) || tripRecord.title || 'Cloud Trip';
-        const cloudTripId = tripRecord.id || (payload.meta && payload.meta.id) || `trip_cloud_${fileId}`;
+        const fileMap = getGDriveFileMap();
+        const mappedTripId = Object.keys(fileMap).find(k => fileMap[k] === fileId);
+        const cloudTripId = tripRecord.id || (payload.meta && payload.meta.id) || mappedTripId || `trip_cloud_${fileId}`;
 
         // Ensure cloud file map registers the association between cloudTripId and Google Drive fileId
-        const fileMap = getGDriveFileMap();
         fileMap[cloudTripId] = fileId;
         setGDriveFileMap(fileMap);
 
@@ -1317,7 +1320,16 @@
           window.setActiveTripId(cloudTripId);
         }
         if (typeof window.loadImportedPayload === 'function') {
-          await window.loadImportedPayload(payload, `${title}.json`);
+          const prevSuppressSync = window.__suppressCloudAutoSync;
+          const prevSuppressBackup = window.__suppressBackupTracking;
+          window.__suppressCloudAutoSync = true;
+          window.__suppressBackupTracking = true;
+          try {
+            await window.loadImportedPayload(payload, `${title}.json`);
+          } finally {
+            window.__suppressCloudAutoSync = prevSuppressSync;
+            window.__suppressBackupTracking = prevSuppressBackup;
+          }
         }
         if (typeof window.setActiveTripId === 'function') {
           window.setActiveTripId(cloudTripId);
