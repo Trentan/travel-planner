@@ -295,6 +295,11 @@ function collectPathStops() {
         if (day.to && (typeof shouldSkipCityNavName !== 'function' || !shouldSkipCityNavName(day.to))) {
           pathStops.push({ id: getMapCityId(day.to), name: day.to, score: dayScore + 1, isTransit: false, color: leg.colour || '#3498DB' });
         }
+
+        if (typeof day.dayTrip === 'string' && day.dayTrip.trim() && (typeof shouldSkipCityNavName !== 'function' || !shouldSkipCityNavName(day.dayTrip))) {
+          const dtName = day.dayTrip.trim();
+          pathStops.push({ id: getMapCityId(dtName), name: dtName, score: dayScore + 0.75, isTransit: true, color: leg.colour || '#3498DB' });
+        }
       });
     });
   }
