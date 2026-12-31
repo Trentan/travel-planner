@@ -3768,7 +3768,7 @@ function buildItinerary() {
           .replace(/[\u{2700}-\u{27BF}]/gu, '')
           .replace(/\p{Emoji}/gu, '')
           .replace(/\s*\([^)]*\)/gu, '')
-          .replace(/[^\w\s-]/gu, '')
+          .replace(/[^\p{L}\p{N}\s'-]/gu, '')
           .trim();
       const labelLooksTransit = /(\bto\b|via|transit|travel|flight|train|bus|→|->)/i.test(leg.label || '');
       const hasDestinationDay = leg.days.some(day =>
@@ -4145,7 +4145,7 @@ function cleanCityNavLabel(value) {
       .replace(/\p{Emoji}/gu, '')
       .replace(/\s*\([^)]*\)/gu, '')
       .replace(/\s*<[^>]*>/gu, '')
-      .replace(/[^\w\s-]/gu, '')
+      .replace(/[^\p{L}\p{N}\s'-]/gu, '')
       .trim();
 }
 
