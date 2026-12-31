@@ -5519,6 +5519,27 @@ async function exportItineraryText() {
     });
   }
 
+  const ideasByLeg = itineraryData
+    .map(leg => ({
+      label: formatTextValue(leg.label, 'Leg'),
+      ideas: (leg.suggestedActivities || []).filter(a => a && a.assignedDayIdx === null),
+      tips: (leg.legTips || []).filter(t => t && (typeof t === 'string' || t.text))
+    }))
+    .filter(x => x.ideas.length > 0 || x.tips.length > 0);
+  if (ideasByLeg.length > 0) {
+    sections.push(`\nOPTIONAL DAY TRIPS, IDEAS & TIPS`);
+    ideasByLeg.forEach(entry => {
+      sections.push(`  [${entry.label}]`);
+      entry.ideas.forEach(a => {
+        const extra = [a.category, a.estTime, a.estCost && a.estCost !== '0' ? formatSummaryMoney(a.estCost) : ''].filter(Boolean).join(' | ');
+        sections.push(`    - Idea: ${formatTextValue(a.title)}${extra ? ` (${extra})` : ''}`);
+      });
+      entry.tips.forEach(t => {
+        sections.push(`    * Tip: ${formatTextValue(typeof t === 'string' ? t : t.text)}`);
+      });
+    });
+  }
+
   sections.push('');
   sections.push('END OF EXPORT');
 
@@ -5583,6 +5604,10 @@ function exportItineraryCsv() {
           rows.push([globalDay, dayDate, day.day || '', legName, routeLabel, ...m]);
         });
       }
+    });
+    // Include unassigned ideas / optional day trips so nothing planned disappears from Excel export
+    (leg.suggestedActivities || []).filter(a => a && a.assignedDayIdx === null).forEach(a => {
+      rows.push(['', '', '', legName, '', 'Idea / Day Trip', a.estTime || '', a.title || '', a.category || '', 'optional', '', a.estCost || '', a.notes || '']);
     });
   });
 
