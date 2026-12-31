@@ -3417,6 +3417,12 @@ function normalizeTripLegsData(legs) {
 
     (leg.days || []).forEach((day, dayIdx) => {
       day.date = normalizeTripDateValue(day.date);
+      if (!day.day && /^\d{4}-\d{2}-\d{2}$/.test(day.date || '')) {
+        const d = new Date(day.date + 'T12:00:00Z');
+        if (!Number.isNaN(d.getTime())) {
+          day.day = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][d.getUTCDay()];
+        }
+      }
       // Strip (Trip Start/Finish/End) suffix from day.from and day.to
       if (day.from && /\(trip (start|finish|end)\)/i.test(day.from)) {
         const cleanedFrom = typeof cleanCityNavLabel === 'function' ? cleanCityNavLabel(day.from) : day.from.replace(/\s*\(trip (start|finish|end)\)/i, '').trim();
