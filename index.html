@@ -91,6 +91,7 @@
           <button class="app-menu-btn" onclick="closeDesktopActionsMenu(); exportItineraryCalendar()"><span class="menu-icon" aria-hidden="true">📅</span> Export to Calendar (.ics)</button>
           <button class="app-menu-btn" onclick="closeDesktopActionsMenu(); exportItinerarySummaryText()"><span class="menu-icon" aria-hidden="true">📝</span> Export AI Summary</button>
           <button class="app-menu-btn" onclick="closeDesktopActionsMenu(); exportItineraryText()"><span class="menu-icon" aria-hidden="true">📝</span> Export Full Itinerary Text</button>
+          <button class="app-menu-btn" onclick="closeDesktopActionsMenu(); exportItineraryCsv()"><span class="menu-icon" aria-hidden="true">📊</span> Export Spreadsheet (CSV / Excel)</button>
         </div>
 
         <div class="app-menu-divider" aria-hidden="true"></div>
@@ -482,6 +483,9 @@
               </button>
               <button class="app-menu-btn" onclick="closeMobileMenu(); exportItineraryText()">
                 <span>📝</span> <span>Export Full Text</span>
+              </button>
+              <button class="app-menu-btn" onclick="closeMobileMenu(); exportItineraryCsv()">
+                <span>📊</span> <span>Export Excel CSV</span>
               </button>
             </div>
           </section>

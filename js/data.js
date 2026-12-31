@@ -5296,27 +5296,44 @@ function buildExportDailyTimelineItems(options = {}, argDay, argLegIdx, argDayId
     const depDate = normalizeTripDateValue(journey.departureDate || journey.dayDate || '');
     const arrDate = normalizeTripDateValue(journey.arrivalDate || journey.dayDate || journey.departureDate || '');
     const legMatch = journey.legId && leg.id && journey.legId === leg.id;
-    const dateMatch = depDate === dayDate || arrDate === dayDate;
+    const isDepDay = depDate === dayDate;
+    const isArrDay = arrDate === dayDate;
     const routeMatch = (
       normalizeName(journey.fromLocation) === normalizeName(day.from) ||
       normalizeName(journey.toLocation) === normalizeName(day.to) ||
       normalizeName(journey.fromLocation) === normalizeName(day.to) ||
       normalizeName(journey.toLocation) === normalizeName(day.from)
     );
-    if (!dateMatch || (!legMatch && !routeMatch)) return;
+    if (!isDepDay && !isArrDay) return;
+    if (!legMatch && !routeMatch && !isDepDay && !isArrDay) return;
 
     const route = [journey.fromLocation, journey.toLocation].filter(Boolean).join(' -> ');
-    const time = [journey.departureTime, journey.arrivalTime].filter(Boolean).join('-') || 'Anytime';
+    const isOvernight = depDate && arrDate && depDate !== arrDate;
+    let time = 'Anytime';
+    let sortTime = journey.departureTime;
+    let labelPrefix = 'Transport';
+    if (isOvernight && isDepDay && !isArrDay) {
+      time = journey.departureTime ? `Dep ${journey.departureTime}` : 'Departing';
+      sortTime = journey.departureTime;
+      labelPrefix = 'Depart';
+    } else if (isOvernight && isArrDay && !isDepDay) {
+      time = journey.arrivalTime ? `Arr ${journey.arrivalTime}` : 'Arriving';
+      sortTime = journey.arrivalTime;
+      labelPrefix = 'Arrive';
+    } else {
+      time = [journey.departureTime, journey.arrivalTime].filter(Boolean).join('-') || 'Anytime';
+    }
+
     const parts = [
       time,
-      `Transport: ${formatTextValue(journey.journeyName || route, 'Journey')}`,
+      `${labelPrefix}: ${formatTextValue(journey.journeyName || route, 'Journey')}`,
       formatTextValue(journey.provider, ''),
       formatTextValue(journey.routeCode, ''),
       journey.bookingReference ? `Ref ${formatTextValue(journey.bookingReference)}` : '',
       journey.cost ? formatSummaryMoney(journey.cost) : ''
     ].filter(Boolean);
     timelineItems.push({
-      sortValue: getExportTimelineScore(depDate || dayDate, journey.departureTime, journeyIdx),
+      sortValue: getExportTimelineScore(dayDate, sortTime, journeyIdx),
       text: parts.join(' | ')
     });
   });
@@ -5343,13 +5360,15 @@ function buildExportDailyTimelineItems(options = {}, argDay, argLegIdx, argDayId
   });
 
   (day.activityItems || []).forEach((item, itemIdx) => {
+    const clockTime = item.startTime || (/^\d{1,2}:\d{2}$/.test(String(item.time || '').trim()) ? String(item.time).trim() : '');
     let time = 'Anytime';
-    if (item.startTime) {
-      time = item.endTime ? `${item.startTime}-${item.endTime}` : item.startTime;
+    if (clockTime) {
+      time = item.endTime ? `${clockTime}-${item.endTime}` : clockTime;
     }
+    const rawDuration = item.time && String(item.time).trim() !== clockTime ? `Duration ${formatTextValue(item.time)}` : '';
     timelineItems.push({
-      sortValue: getExportTimelineScore(dayDate, item.startTime, 4000 + itemIdx),
-      text: [time, `Activity: ${formatTextValue(item.text)}`, item.time ? `Duration ${formatTextValue(item.time)}` : '', item.cost ? formatSummaryMoney(item.cost) : ''].filter(Boolean).join(' | ')
+      sortValue: getExportTimelineScore(dayDate, clockTime, 4000 + itemIdx),
+      text: [time, `Activity: ${formatTextValue(item.text)}`, rawDuration, item.cost ? formatSummaryMoney(item.cost) : ''].filter(Boolean).join(' | ')
     });
   });
 
@@ -5410,40 +5429,11 @@ async function exportItineraryText() {
           sections.push(`  - ${dayParts.join(' | ')}`);
           const timelineItems = buildExportDailyTimelineItems({ leg, day, legIdx, dayIdx, journeysData, staysData });
           if (timelineItems.length > 0) {
-            sections.push('    Agenda:');
             timelineItems.forEach(item => {
-              sections.push(`      - ${item.text}`);
+              sections.push(`    - ${item.text}`);
             });
-          }
-          if (Array.isArray(day.transportItems) && day.transportItems.length > 0) {
-            day.transportItems.forEach(item => {
-              const transportParts = [
-                formatTextValue(item.text),
-                `D ${formatTextValue(item.departureDate || day.date, '—')}${item.departureTime ? ` ${item.departureTime}` : ''}`,
-                `A ${formatTextValue(item.arrivalDate || day.date, '—')}${item.arrivalTime ? ` ${item.arrivalTime}` : ''}`,
-                `$${formatTextValue(item.cost, '0')}`,
-                formatTextValue(item.status, 'planned')
-              ];
-              if (item.bookingRef) transportParts.push(`Ref ${formatTextValue(item.bookingRef)}`);
-              sections.push(`    • ${transportParts.join(' | ')}`);
-            });
-          }
-          if (Array.isArray(day.accomItems) && day.accomItems.length > 0) {
-            day.accomItems.forEach(item => {
-              const accomParts = [
-                formatTextValue(item.text),
-                `Check-in ${formatTextValue(day.date, '—')}`,
-                `$${formatTextValue(item.cost, '0')}`,
-                formatTextValue(item.status, 'planned')
-              ];
-              if (item.bookingRef) accomParts.push(`Ref ${formatTextValue(item.bookingRef)}`);
-              sections.push(`    • ${accomParts.join(' | ')}`);
-            });
-          }
-          if (Array.isArray(day.activityItems) && day.activityItems.length > 0) {
-            day.activityItems.forEach(item => {
-              sections.push(`    • ${formatTextValue(item.text)} | ${formatTextValue(item.time, '—')} | $${formatTextValue(item.cost, '0')}`);
-            });
+          } else {
+            sections.push('    - (No scheduled items)');
           }
         });
       }
@@ -5468,7 +5458,7 @@ async function exportItineraryText() {
         `$${formatTextValue(journey.cost, '0')}`
       ];
       if (journey.bookingReference) journeyParts.push(`Ref ${formatTextValue(journey.bookingReference)}`);
-      if (journey.notes) journeyParts.push(`Notes ${truncateText(journey.notes, 80)}`);
+      if (journey.notes) journeyParts.push(`Notes ${formatTextValue(journey.notes)}`);
       sections.push(`  - ${journeyParts.join(' | ')}`);
     });
   }
@@ -5487,7 +5477,7 @@ async function exportItineraryText() {
       ];
       if (stay.provider) stayParts.push(formatTextValue(stay.provider));
       if (stay.bookingRef) stayParts.push(`Ref ${formatTextValue(stay.bookingRef)}`);
-      if (stay.notes) stayParts.push(`Notes ${truncateText(stay.notes, 80)}`);
+      if (stay.notes) stayParts.push(`Notes ${formatTextValue(stay.notes)}`);
       sections.push(`  - ${stayParts.join(' | ')}`);
     });
   }
@@ -5518,6 +5508,17 @@ async function exportItineraryText() {
     });
   }
 
+  if (hotelCheckout.length > 0) {
+    sections.push(`\nHOTEL CHECKOUT CHECKLIST`);
+    hotelCheckout.forEach((item, idx) => {
+      if (item.kind === 'section') {
+        sections.push(`  [${formatTextValue(item.text, `Section ${idx + 1}`)}]`);
+      } else {
+        sections.push(`  - ${formatTextValue(item.text)}${item.done ? ' [done]' : ''}`);
+      }
+    });
+  }
+
   sections.push('');
   sections.push('END OF EXPORT');
 
@@ -5527,6 +5528,69 @@ async function exportItineraryText() {
 
   downloadTextFile(sections.join('\n'), dlName);
 }
+
+// Export Excel-ready UTF-8 CSV spreadsheet of the full trip (days, transport, stays, activities)
+function exportItineraryCsv() {
+  const escCsv = (val) => {
+    const s = String(val ?? '').replace(/\r?\n/g, ' ').trim();
+    return /[",]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+  };
+  const journeysData = typeof journeys !== 'undefined' ? normalizeTripJourneysData(JSON.parse(JSON.stringify(journeys))) : [];
+  const staysData = typeof stays !== 'undefined' ? normalizeTripStaysData(JSON.parse(JSON.stringify(stays))) : [];
+  const itineraryData = normalizeTripLegsData(JSON.parse(JSON.stringify(appData || [])));
+
+  const rows = [['Day #', 'Date', 'Weekday', 'Leg', 'Route', 'Type', 'Time', 'Title', 'Provider / Route #', 'Status', 'Booking Ref', 'Cost', 'Notes']];
+  let globalDay = 0;
+
+  itineraryData.forEach(leg => {
+    const legName = formatTextValue(leg.label, '');
+    (leg.days || []).forEach(day => {
+      globalDay += 1;
+      const dayDate = normalizeTripDateValue(day.date);
+      const routeLabel = [day.from, day.to].filter(Boolean).join(' -> ');
+      const dayMatches = [];
+
+      journeysData.forEach(j => {
+        const dep = normalizeTripDateValue(j.departureDate || j.dayDate || '');
+        const arr = normalizeTripDateValue(j.arrivalDate || j.dayDate || j.departureDate || '');
+        if (dep !== dayDate && arr !== dayDate) return;
+        const overnight = dep && arr && dep !== arr;
+        const time = overnight
+          ? (dep === dayDate ? `Dep ${j.departureTime || ''}`.trim() : `Arr ${j.arrivalTime || ''}`.trim())
+          : [j.departureTime, j.arrivalTime].filter(Boolean).join('-');
+        dayMatches.push(['Transport', time, j.journeyName || `${j.fromLocation} -> ${j.toLocation}`, [j.provider, j.routeCode].filter(Boolean).join(' '), j.status || 'planned', j.bookingReference || '', j.cost || '', j.notes || '']);
+      });
+
+      staysData.forEach(s => {
+        const ci = normalizeTripDateValue(s.checkIn || '');
+        const co = normalizeTripDateValue(s.checkOut || '');
+        if (ci === dayDate) {
+          dayMatches.push(['Check-in', s.checkInTime || '15:00', s.propertyName || '', s.provider || '', s.status || 'planned', s.bookingRef || '', s.totalCost || '', `${s.nights || ''}n · ${s.notes || ''}`.trim()]);
+        }
+        if (co === dayDate) {
+          dayMatches.push(['Check-out', s.checkOutTime || '11:00', s.propertyName || '', s.provider || '', s.status || 'planned', s.bookingRef || '', '', '']);
+        }
+      });
+
+      (day.activityItems || []).forEach(a => {
+        dayMatches.push(['Activity', a.startTime || a.time || '', a.text || '', '', a.status || '', '', a.cost || '', a.notes || '']);
+      });
+
+      if (dayMatches.length === 0) {
+        rows.push([globalDay, dayDate, day.day || '', legName, routeLabel, 'Day', '', day.desc || '', '', '', '', '', '']);
+      } else {
+        dayMatches.forEach(m => {
+          rows.push([globalDay, dayDate, day.day || '', legName, routeLabel, ...m]);
+        });
+      }
+    });
+  });
+
+  const csv = '\uFEFF' + rows.map(r => r.map(escCsv).join(',')).join('\r\n');
+  const dlName = (currentFileName === 'Default Template' ? 'travel_planner_itinerary.csv' : currentFileName.replace(/\.json$/i, '') + '_itinerary.csv');
+  downloadTextFile(csv, dlName, 'text/csv;charset=utf-8');
+}
+window.exportItineraryCsv = exportItineraryCsv;
 
 async function exportItinerarySummaryText() {
   const previousSuppress = window.__suppressBackupTracking;
